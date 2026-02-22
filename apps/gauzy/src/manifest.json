@@ -1,0 +1,10 @@
+{
+    "name": "BigTopCRM",
+    "short_name": "bigtopcrm",
+    "theme_color": "#666",
+    "background_color": "#fff",
+    "display": "standalone",
+    "scope": "/",
+    "start_url": "/"
+}
+  

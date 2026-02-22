@@ -1,0 +1,47 @@
+{
+	"name": "plugin-camshot",
+	"$schema": "../../../node_modules/nx/schemas/project-schema.json",
+	"sourceRoot": "packages/plugins/camshot/src",
+	"projectType": "library",
+	"release": {
+		"version": {
+			"currentVersionResolver": "git-tag",
+			"fallbackCurrentVersionResolver": "disk",
+			"preserveLocalDependencyProtocols": false,
+			"manifestRootsToUpdate": [
+				"dist/{projectRoot}"
+			]
+		}
+	},
+	"tags": [],
+	"implicitDependencies": [
+		"contracts",
+		"core",
+		"plugin"
+	],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"outputs": [
+				"{options.outputPath}"
+			],
+			"options": {
+				"outputPath": "dist/packages/plugins/camshot",
+				"tsConfig": "packages/plugins/camshot/tsconfig.lib.json",
+				"packageJson": "packages/plugins/camshot/package.json",
+				"main": "packages/plugins/camshot/src/index.ts",
+				"assets": [
+					"packages/plugins/camshot/*.md"
+				]
+			},
+			"dependsOn": [
+				"^build"
+			]
+		},
+		"nx-release-publish": {
+			"options": {
+				"packageRoot": "dist/{projectRoot}"
+			}
+		}
+	}
+}

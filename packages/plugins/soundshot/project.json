@@ -1,0 +1,47 @@
+{
+	"name": "plugin-soundshot",
+	"$schema": "../../../node_modules/nx/schemas/project-schema.json",
+	"sourceRoot": "packages/plugins/soundshot/src",
+	"projectType": "library",
+	"release": {
+		"version": {
+			"currentVersionResolver": "git-tag",
+			"fallbackCurrentVersionResolver": "disk",
+			"preserveLocalDependencyProtocols": false,
+			"manifestRootsToUpdate": [
+				"dist/{projectRoot}"
+			]
+		}
+	},
+	"tags": [],
+	"implicitDependencies": [
+		"contracts",
+		"core",
+		"plugin"
+	],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"outputs": [
+				"{options.outputPath}"
+			],
+			"options": {
+				"outputPath": "dist/packages/plugins/soundshot",
+				"tsConfig": "packages/plugins/soundshot/tsconfig.lib.json",
+				"packageJson": "packages/plugins/soundshot/package.json",
+				"main": "packages/plugins/soundshot/src/index.ts",
+				"assets": [
+					"packages/plugins/soundshot/*.md"
+				]
+			},
+			"dependsOn": [
+				"^build"
+			]
+		},
+		"nx-release-publish": {
+			"options": {
+				"packageRoot": "dist/{projectRoot}"
+			}
+		}
+	}
+}

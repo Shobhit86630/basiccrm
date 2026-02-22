@@ -1,0 +1,36 @@
+@if (isAccordion) {
+  <nb-accordion class="accordion workspace">
+    <nb-accordion-item [collapsed]="controlled" (collapsedChange)="onCollapse($event)">
+      <nb-accordion-item-header class="principal" (click)="toggleWorkspace()">
+        <ng-container *ngTemplateOutlet="logoTemplate"></ng-container>
+        @if (!isCollapse) {
+          <div class="organization">
+            <img [src]="organization?.imageUrl" [alt]="organization?.name" />
+            <div class="description text">
+              <div [nbTooltip]="organization?.name">
+                {{ organization?.name }}
+              </div>
+              <div [nbTooltip]="organization?.website">
+                {{ organization?.website }}
+              </div>
+            </div>
+          </div>
+        }
+      </nb-accordion-item-header>
+    </nb-accordion-item>
+  </nb-accordion>
+}
+
+@if (!isAccordion) {
+  <div>
+    <ng-container *ngTemplateOutlet="logoTemplate"></ng-container>
+  </div>
+}
+
+<ng-template #logoTemplate>
+  @if (isCollapse) {
+    <div class="logo brand-text" [ngClass]="{ 'white-text': isWhiteSvg() }" (click)="navigateHome()">
+      <span class="part-1">BIGTOP</span><span class="part-2">SOCIAL</span>
+    </div>
+  }
+</ng-template>

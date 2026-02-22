@@ -1,0 +1,392 @@
+import { Public } from '@gauzy/common';
+import {
+	IAuthResponse,
+	ISocialAccount,
+	ISocialAccountExistUser,
+	IUserSigninWorkspaceResponse,
+	LanguagesEnum,
+	PermissionsEnum
+} from '@gauzy/contracts';
+import { parseToBoolean } from '@gauzy/utils';
+import {
+	BadRequestException,
+	Body,
+	Controller,
+	Get,
+	Headers,
+	HttpCode,
+	HttpStatus,
+	Post,
+	Query,
+	UseGuards
+} from '@nestjs/common';
+import { CommandBus } from '@nestjs/cqrs';
+import { ApiBadRequestResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { I18nLang } from 'nestjs-i18n';
+import { RequestContext } from '../core/context';
+import { UseValidationPipe } from '../shared/pipes';
+import { User as IUser } from '../user/user.entity';
+import { ChangePasswordRequestDTO, ResetPasswordRequestDTO } from './../password-reset/dto';
+import { Permissions } from './../shared/decorators';
+import { AuthRefreshGuard, PermissionGuard, TenantPermissionGuard } from './../shared/guards';
+import { RegisterUserDTO, UserEmailDTO, UserLoginDTO, UserSigninWorkspaceDTO } from './../user/dto';
+import { UserService } from './../user/user.service';
+import { AuthService } from './auth.service';
+import {
+	AuthLoginCommand,
+	AuthRegisterCommand,
+	WorkspaceSigninSendCodeCommand,
+	WorkspaceSigninVerifyTokenCommand
+} from './commands';
+import {
+	HasPermissionsQueryDTO,
+	HasRoleQueryDTO,
+	RefreshTokenDto,
+	SwitchOrganizationDTO,
+	SwitchWorkspaceDTO,
+	WorkspaceSigninDTO,
+	WorkspaceSigninEmailVerifyDTO
+} from './dto';
+import { FindUserBySocialLoginDTO, SocialLoginBodyRequestDTO } from './social-account/dto';
+
+@ApiTags('Auth')
+@Controller('/auth')
+export class AuthController {
+	constructor(
+		private readonly authService: AuthService,
+		private readonly userService: UserService,
+		private readonly commandBus: CommandBus
+	) {}
+
+	/**
+	 * Check if the user is authenticated.
+	 *
+	 * @returns
+	 */
+	@ApiOperation({ summary: 'Check if user is authenticated' })
+	@ApiOkResponse({ description: 'The success server response' })
+	@ApiBadRequestResponse({ description: 'Bad request response' })
+	@Get('/authenticated')
+	@Public()
+	async authenticated(): Promise<boolean> {
+		const token = RequestContext.currentToken();
+		return await this.authService.isAuthenticated(token);
+	}
+
+	/**
+	 * Check if the user has a specific role.
+	 *
+	 * @param query - Query parameters containing roles.
+	 * @returns
+	 */
+	@ApiOperation({ summary: 'Check if the user has a specific role' })
+	@ApiResponse({ status: HttpStatus.OK })
+	@ApiResponse({ status: HttpStatus.BAD_REQUEST })
+	@Get('/role')
+	@UseValidationPipe()
+	async hasRole(@Query() query: HasRoleQueryDTO): Promise<boolean> {
+		return await this.authService.hasRole(query.roles);
+	}
+
+	/**
+	 * Check if the user has specific permissions.
+	 *
+	 * @param query - Query parameters containing permissions.
+	 * @returns
+	 */
+	@ApiOperation({ summary: 'Check if the user has specific permissions' })
+	@ApiResponse({ status: HttpStatus.OK })
+	@ApiResponse({ status: HttpStatus.BAD_REQUEST })
+	@Get('/permissions')
+	@UseValidationPipe()
+	async hasPermissions(@Query() query: HasPermissionsQueryDTO): Promise<boolean> {
+		return await this.authService.hasPermissions(query.permissions);
+	}
+
+	/**
+	 * Register a new user.
+	 *
+	 * @param input - User registration data.
+	 * @param languageCode - Language code.
+	 * @param origin - Origin
+	 * @returns
+	 */
+	@ApiOperation({ summary: 'Register a new user' })
+	@ApiResponse({
+		status: HttpStatus.CREATED,
+		description: 'The record has been successfully created.'
+	})
+	@ApiResponse({
+		status: HttpStatus.BAD_REQUEST,
+		description: 'Invalid input, the response body may contain clues as to what went wrong'
+	})
+	@Post('/register')
+	@Public()
+	@UseValidationPipe({ transform: true })
+	async register(
+		@Body() input: RegisterUserDTO,
+		@I18nLang() languageCode: LanguagesEnum,
+		@Headers('origin') origin: string
+	): Promise<IUser> {
+		return await this.commandBus.execute(
+			new AuthRegisterCommand(
+				{
+					originalUrl: origin,
+					...input
+				},
+				languageCode
+			)
+		);
+	}
+
+	/**
+	 * User login.
+	 *
+	 * @param input - User login data.
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@Post('/login')
+	@Public()
+	@UseValidationPipe({ transform: true })
+	async login(@Body() input: UserLoginDTO): Promise<IAuthResponse | null> {
+		return await this.commandBus.execute(new AuthLoginCommand(input));
+	}
+	/**
+	 * Sign in workspaces by email and password.
+	 *
+	 * @param input - User sign-in data.
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@Post('/signin.email.password')
+	@Public()
+	@UseValidationPipe()
+	async signinWorkspacesByPassword(@Body() input: UserSigninWorkspaceDTO): Promise<IUserSigninWorkspaceResponse> {
+		return await this.authService.signinWorkspacesByEmailPassword(input, parseToBoolean(input.includeTeams));
+	}
+
+	/**
+	 * Check if any user with the given provider infos exists
+
+	 * @param input An object that contains the provider name and the provider Account ID
+	 * @returns A promise that resolves to a boolean specifying if the user exists or not
+	 */
+
+	@HttpCode(HttpStatus.OK)
+	@Post('/signup.provider.social')
+	@Public()
+	@UseValidationPipe()
+	async socialSignupCheckIfUserExistsBySocial(
+		@Body() input: FindUserBySocialLoginDTO
+	): Promise<ISocialAccountExistUser> {
+		return await this.authService.socialSignupCheckIfUserExistsBySocial(input);
+	}
+
+	/**
+	 * Sign in workspaces by email social media.
+	 *
+	 * @param input - User sign-in data.
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@Post('/signin.email.social')
+	@Public()
+	@UseValidationPipe()
+	async signinWorkspacesBySocial(@Body() input: SocialLoginBodyRequestDTO): Promise<IUserSigninWorkspaceResponse> {
+		return await this.authService.signinWorkspacesByEmailSocial(input, parseToBoolean(input.includeTeams));
+	}
+
+	@HttpCode(HttpStatus.OK)
+	@Post('/signup.link.account')
+	@Public()
+	@UseValidationPipe()
+	async linkUserToSocialAccount(@Body() input: SocialLoginBodyRequestDTO): Promise<ISocialAccount> {
+		return await this.authService.linkUserToSocialAccount(input);
+	}
+
+	/**
+	 * Send a workspace sign-in code by email.
+	 *
+	 * @param entity - User email data.
+	 * @param locale - Language code.
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@Post('/signin.email')
+	@Public()
+	@UseValidationPipe({ transform: true })
+	async sendWorkspaceSigninCode(@Body() entity: UserEmailDTO, @I18nLang() locale: LanguagesEnum): Promise<any> {
+		return await this.commandBus.execute(new WorkspaceSigninSendCodeCommand(entity, locale));
+	}
+
+	/**
+	 * Confirm workspace sign-in by email code.
+	 *
+	 * @param input - Workspace sign-in email verification data.
+	 * @returns
+	 */
+	@Post('/signin.email/confirm')
+	@Public()
+	@UseValidationPipe({ whitelist: true })
+	async confirmWorkspaceSigninByCode(
+		@Body() input: WorkspaceSigninEmailVerifyDTO
+	): Promise<IUserSigninWorkspaceResponse> {
+		return await this.authService.confirmWorkspaceSigninByCode(input, parseToBoolean(input.includeTeams));
+	}
+
+	/**
+	 * Sign in to a workspace by token.
+	 *
+	 * @param input - Workspace sign-in data.
+	 * @returns
+	 */
+	@Post('/signin.workspace')
+	@Public()
+	@UseValidationPipe({ whitelist: true })
+	async signinWorkspaceByToken(@Body() input: WorkspaceSigninDTO): Promise<IAuthResponse | null> {
+		return await this.commandBus.execute(new WorkspaceSigninVerifyTokenCommand(input));
+	}
+
+	/**
+	 * Reset the user's password.
+	 *
+	 * @param request - Password change request data.
+	 * @returns
+	 */
+	@Post('/reset-password')
+	@Public()
+	@UseValidationPipe({ whitelist: true })
+	async resetPassword(@Body() request: ChangePasswordRequestDTO) {
+		return await this.authService.resetPassword(request);
+	}
+
+	/**
+	 * Request a password reset.
+	 *
+	 * @param body - Password reset request data.
+	 * @param origin - Origin Request Header.
+	 * @param languageCode - Language code.
+	 * @returns
+	 */
+	@Post('/request-password')
+	@Public()
+	@UseValidationPipe({ whitelist: true })
+	async requestPassword(
+		@Body() body: ResetPasswordRequestDTO,
+		@Headers('origin') origin: string,
+		@I18nLang() languageCode: LanguagesEnum
+	): Promise<boolean | BadRequestException> {
+		return await this.authService.requestResetPassword(body, languageCode, origin);
+	}
+
+	/**
+	 * Logout (Removed refresh token from database)
+	 *
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({ summary: 'Logout' })
+	@Get('/logout')
+	async getLogOut() {
+		return await this.userService.removeRefreshToken();
+	}
+
+	/**
+	 * Refresh the access token using a refresh token.
+	 *
+	 * @param input - Refresh token data.
+	 * @returns
+	 */
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({ summary: 'Refresh token' })
+	@Public()
+	@UseGuards(AuthRefreshGuard)
+	@Post('/refresh-token')
+	@UseValidationPipe()
+	async refreshToken(@Body() input: RefreshTokenDto): Promise<{ token: string; refresh_token: string } | null> {
+		return await this.authService.getAccessTokenFromRefreshToken();
+	}
+
+	/**
+	 * Get all workspaces (tenants) that the current authenticated user has access to.
+	 *
+	 * @param includeTeams - Whether to include teams in the response (default: false).
+	 * @returns A promise that resolves to the user signin workspace response.
+	 */
+	@ApiOperation({
+		summary: 'Get user workspaces',
+		description:
+			'Retrieve all workspaces (tenants) that the authenticated user has access to. Optionally include team information for each workspace.'
+	})
+	@ApiResponse({
+		status: HttpStatus.OK,
+		description: 'Successfully retrieved user workspaces.'
+	})
+	@ApiResponse({
+		status: HttpStatus.UNAUTHORIZED,
+		description: 'User not authenticated or no workspaces found.'
+	})
+	@HttpCode(HttpStatus.OK)
+	@Get('/workspaces')
+	@UseGuards(TenantPermissionGuard)
+	async getUserWorkspaces(@Query('includeTeams') includeTeams?: string): Promise<IUserSigninWorkspaceResponse> {
+		return await this.authService.getUserWorkspaces(parseToBoolean(includeTeams));
+	}
+
+	/**
+	 * Switch the current user to a different workspace (tenant).
+	 *
+	 * @param input - Switch workspace data containing tenant ID.
+	 * @returns A promise that resolves to the authentication response with new tokens or null if switching fails.
+	 */
+	@ApiOperation({
+		summary: 'Switch user workspace',
+		description:
+			'Switch the authenticated user to a different workspace (tenant). Returns new authentication tokens for the target workspace.'
+	})
+	@ApiResponse({
+		status: HttpStatus.OK,
+		description: 'Successfully switched workspace. Returns new authentication tokens.'
+	})
+	@ApiResponse({
+		status: HttpStatus.UNAUTHORIZED,
+		description: 'User not authenticated or does not have access to the workspace.'
+	})
+	@ApiResponse({
+		status: HttpStatus.BAD_REQUEST,
+		description: 'Invalid workspace switch request. Check that tenantId is a valid UUID.'
+	})
+	@HttpCode(HttpStatus.OK)
+	@Post('/switch-workspace')
+	@UseGuards(TenantPermissionGuard)
+	@UseValidationPipe({ whitelist: true })
+	async switchWorkspace(@Body() input: SwitchWorkspaceDTO): Promise<IAuthResponse | null> {
+		return await this.authService.switchWorkspace(input.tenantId);
+	}
+
+	/**
+	 * Switch to a different organization within the current workspace
+	 */
+	@ApiOperation({ summary: 'Switch to a different organization within the current workspace' })
+	@ApiResponse({
+		status: HttpStatus.OK,
+		description: 'Successfully switched organization. Returns new authentication tokens.'
+	})
+	@ApiResponse({
+		status: HttpStatus.UNAUTHORIZED,
+		description: 'User not authenticated or does not have access to the organization.'
+	})
+	@ApiResponse({
+		status: HttpStatus.BAD_REQUEST,
+		description: 'Invalid organization switch request. Check that organizationId is a valid UUID.'
+	})
+	@HttpCode(HttpStatus.OK)
+	@Post('/switch-organization')
+	@UseGuards(TenantPermissionGuard, PermissionGuard)
+	@Permissions(PermissionsEnum.CHANGE_SELECTED_ORGANIZATION)
+	@UseValidationPipe({ whitelist: true })
+	async switchOrganization(@Body() input: SwitchOrganizationDTO): Promise<IAuthResponse | null> {
+		return await this.authService.switchOrganization(input.organizationId);
+	}
+}

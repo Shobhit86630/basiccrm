@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 100" fill="none">
+    <g transform="translate(10, 25) scale(1.2)">
+        <!-- Top Chevron -->
+        <path d="M10 25 L30 5 L50 25" fill="none" stroke="#1E9AFE" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- Bottom Chevron -->
+        <path d="M10 50 L30 30 L50 50" fill="none" stroke="#1E9AFE" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    
+    <text x="85" y="65" font-family="Arial, sans-serif" font-weight="bold" font-size="48" fill="#FFFFFF">BIGTOP</text>
+    <text x="275" y="65" font-family="Arial, sans-serif" font-weight="bold" font-size="48" fill="#1E9AFE">SOCIAL</text>
+</svg>
